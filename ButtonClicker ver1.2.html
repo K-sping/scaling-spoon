@@ -1,0 +1,431 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Button Clicker</title>
+
+<style>
+html, body { margin:0; padding:0; width:100%; height:100%; }
+body { background:#000; color:#fff; font-family:Arial, sans-serif; overflow:hidden; }
+
+#game{
+  display:grid;
+  grid-template-columns:420px 1fr 320px;
+  grid-template-rows:120px 1fr;
+  height:100vh;
+}
+
+/* 左 */
+#leftArea{
+  grid-column:1; grid-row:1 / 3;
+  border-right:2px solid #333;
+  display:flex; flex-direction:column; align-items:center;
+}
+#stats{ margin-top:20px; text-align:center; }
+#count{ font-size:3.5rem; }
+#cps{ color:#aaa; margin-top:5px; }
+#buttonArea{ flex:1; display:flex; align-items:center; justify-content:center; }
+#mainButton{
+  width:340px; height:340px; border-radius:50%;
+  background:red;
+  border:none;
+  box-shadow:0 24px darkred;
+  font-size:3rem;
+  color:white;
+  cursor:pointer;
+}
+#mainButton:active{
+  box-shadow:none;
+  transform:translateY(24px);
+}
+
+/* 上 */
+#upgrades{
+  grid-column:2; grid-row:1;
+  display:flex; align-items:center; gap:10px;
+  padding:10px; border-bottom:2px solid #333;
+}
+.upgrade{
+  width:80px; height:80px;
+  border:2px solid #555; border-radius:6px;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  font-size:.75rem; cursor:pointer; text-align:center;
+}
+.upgrade .price{ color:#aaa; font-size:.7rem; }
+
+/* 中央 */
+#center{
+  grid-column:2; grid-row:2;
+  padding:10px;
+}
+.section-title{
+  font-size:1rem; color:#ddd; margin:10px 0 6px;
+}
+.grid{
+  display:flex; flex-wrap:wrap; gap:10px;
+}
+.card{
+  width:80px; height:80px;
+  border:2px solid #555; border-radius:6px;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  font-size:.75rem; text-align:center;
+}
+.card .sub{ color:#aaa; font-size:.7rem; }
+
+/* 右 */
+#facilities{
+  grid-column:3; grid-row:1 / 3;
+  padding:10px; border-left:2px solid #333;
+}
+.facility{
+  display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto;
+  gap:4px; border:2px solid #333; border-radius:6px;
+  padding:8px; margin-bottom:10px; cursor:pointer;
+}
+.facility:hover{ background:#111; }
+.facility-price{ color:#aaa; font-size:.9rem; }
+.facility-owned{ grid-column:2; grid-row:1 / 3; align-self:center; font-size:1.2rem; }
+
+/* セーブ */
+textarea{
+  width:100%; height:80px;
+  background:#111; color:#0f0;
+  border:2px solid #555;
+}
+button{
+  background:#222; color:#fff;
+  border:2px solid #555;
+  padding:6px 10px;
+  cursor:pointer;
+}
+button:hover{ background:#333; }
+</style>
+</head>
+
+<body>
+<div id="game">
+
+<!-- 左 -->
+<div id="leftArea">
+  <div id="stats">
+    <div id="count">0 Count</div>
+    <div id="cps">0 CPS</div>
+  </div>
+  <div id="buttonArea">
+    <button id="mainButton">PUSH</button>
+  </div>
+</div>
+
+<!-- 上 -->
+<div id="upgrades"></div>
+
+<!-- 中央 -->
+<div id="center">
+  <div class="section-title">購入済みアップグレード</div>
+  <div id="boughtUpgrades" class="grid"></div>
+
+  <div class="section-title">実績</div>
+  <div id="achievements" class="grid"></div>
+
+  <div class="section-title">セーブ / ロード</div>
+  <textarea id="saveText"></textarea>
+  <div style="margin-top:6px;">
+    <button id="saveButton">表示</button>
+    <button id="loadButton">ロード</button>
+  </div>
+</div>
+
+<!-- 右 -->
+<div id="facilities"></div>
+
+</div>
+<div id="achievementPopup">
+  <div class="title" id="popupTitle"></div>
+  <div class="desc" id="popupDesc"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+/* ===== 状態 ===== */
+let count = 0;
+let clickPower = 1;
+
+/* ===== 施設 ===== */
+const facilities = {
+  finger:{ name:"指", cps:0.1, price:10, owned:0, unlock:()=>true },
+  worker:{ name:"従業員", cps:1, price:100, owned:0, unlock:()=>count>=60 },
+  metro:{ name:"メトロノーム", cps:5, price:1200, owned:0, unlock:()=>count>=720 }
+};
+
+/* ===== アップグレード ===== */
+const upgrades = {
+  doubleFinger:{
+    id:"doubleFinger", name:"両人差し指", price:70, bought:false,
+    unlock:()=>true,
+    effect(){ clickPower*=2; }
+  },
+  plasticMouse:{
+    id:"plasticMouse", name:"プラスチックマウス", price:70, bought:false,
+    unlock:()=>facilities.finger.owned>=1,
+    effect(){ facilities.finger.cps*=2; }
+  },
+  workClothes:{
+    id:"workClothes", name:"作業服", price:700, bought:false,
+    unlock:()=>facilities.worker.owned>=1,
+    effect(){ facilities.worker.cps*=2; }
+  }
+};
+
+/* ===== 実績 ===== */
+const achievements = {
+  firstClick: {
+    name: "最初の一押し",
+    desc: "初めてボタンを押した",
+    done: false
+  },
+  hundred: {
+    name: "百の道",
+    desc: "100 Count 到達",
+    done: false
+  }
+};
+
+const popup = document.getElementById("achievementPopup");
+const popupTitle = document.getElementById("popupTitle");
+const popupDesc = document.getElementById("popupDesc");
+
+let popupTimer = null;
+
+function showAchievementPopup(title, desc){
+  popupTitle.textContent = title;
+  popupDesc.textContent = desc;
+  popup.classList.add("show");
+
+  if (popupTimer) clearTimeout(popupTimer);
+  popupTimer = setTimeout(()=>{
+    popup.classList.remove("show");
+  },3000);
+}
+
+function unlockAchievement(id){
+  const a = achievements[id];
+  if(!a || a.done) return;
+
+  a.done = true;
+
+  showAchievementPopup(a.name, a.desc);
+  redrawAchievements();
+}
+
+
+/* ===== 表示 ===== */
+function totalCps(){
+  return Object.values(facilities).reduce((s,f)=>s+f.cps*f.owned,0);
+}
+
+function update(){
+  $("count").textContent = Math.floor(count)+" Count";
+  $("cps").textContent = totalCps().toFixed(1)+" CPS";
+
+  renderFacilities();
+  renderUpgrades();
+}
+
+function renderFacilities(){
+  const area = $("facilities");
+  area.innerHTML="";
+  for(const k in facilities){
+    const f = facilities[k];
+    if(!f.unlock()) continue;
+    area.innerHTML+=`
+      <div class="facility" onclick="buyFacility('${k}')">
+        <div>${f.name}</div>
+        <div class="facility-price">${f.price} Count</div>
+        <div class="facility-owned">${f.owned}</div>
+      </div>`;
+  }
+}
+
+function renderUpgrades(){
+  const area = $("upgrades");
+  area.innerHTML="";
+  for(const k in upgrades){
+    const u = upgrades[k];
+    if(u.bought || !u.unlock()) continue;
+    area.innerHTML+=`
+      <div class="upgrade" onclick="buyUpgrade('${k}')">
+        <div>${u.name}</div>
+        <div class="price">${u.price} Count</div>
+      </div>`;
+  }
+}
+
+function redrawBoughtUpgrades(){
+  const area = $("boughtUpgrades");
+  area.innerHTML="";
+  for(const k in upgrades){
+    if(upgrades[k].bought){
+      area.innerHTML+=`<div class="card">${upgrades[k].name}</div>`;
+    }
+  }
+}
+
+function redrawAchievements(){
+  const area = $("achievements");
+  area.innerHTML="";
+  for(const k in achievements){
+    if(achievements[k].done){
+      area.innerHTML+=`
+        <div class="card">
+          ${achievements[k].name}
+          <div class="sub">${achievements[k].desc}</div>
+        </div>`;
+    }
+  }
+}
+
+/* ===== 操作 ===== */
+$("mainButton").onclick=()=>{
+  count+=clickPower;
+  if(!achievements.firstClick.done){
+    achievements.firstClick.done=true;
+    redrawAchievements();
+  }
+  update();
+};
+
+function buyFacility(k){
+  const f=facilities[k];
+  if(count>=f.price){
+    count-=f.price;
+    f.owned++;
+    f.price=Math.ceil(f.price*1.25);
+    update();
+  }
+}
+
+function buyUpgrade(k){
+  const u=upgrades[k];
+  if(count>=u.price && !u.bought){
+    count-=u.price;
+    u.bought=true;
+    u.effect();
+    redrawBoughtUpgrades();
+    update();
+  }
+}
+
+/* ===== CPS ===== */
+setInterval(()=>{
+  count+=totalCps();
+  update();
+},1000);
+
+/* ===== セーブ ===== */
+
+const SAVE_VERSION = 1;
+
+$("saveButton").onclick = () => {
+  const saveData = {
+    version: SAVE_VERSION,
+    count,
+    clickPower,
+    facilities: {},
+    upgrades: {},
+    achievements: {}
+  };
+
+  for (const k in facilities) {
+    saveData.facilities[k] = {
+      owned: facilities[k].owned,
+      price: facilities[k].price
+    };
+  }
+
+  for (const k in upgrades) {
+    saveData.upgrades[k] = {
+      bought: upgrades[k].bought
+    };
+  }
+
+  for (const k in achievements) {
+    saveData.achievements[k] = {
+      done: achievements[k].done
+    };
+  }
+
+  $("saveText").value =
+    "BTN1:" + btoa(unescape(encodeURIComponent(JSON.stringify(saveData))));
+};
+
+
+$("loadButton").onclick = () => {
+  try {
+    let raw = $("saveText").value.trim();
+    if (!raw) throw "empty";
+
+    // 識別子チェック
+    if (!raw.startsWith("BTN1:")) throw "invalid";
+
+    raw = raw.replace("BTN1:", "");
+
+    let data = JSON.parse(
+      decodeURIComponent(escape(atob(raw)))
+    );
+
+    data = migrateSaveData(data);
+
+    count = Number(data.count) || 0;
+    clickPower = Number(data.clickPower) || 1;
+
+    for (const k in facilities) {
+      if (data.facilities?.[k]) {
+        facilities[k].owned = Number(data.facilities[k].owned) || 0;
+        facilities[k].price = Number(data.facilities[k].price) || facilities[k].price;
+      }
+    }
+
+    for (const k in upgrades) {
+      upgrades[k].bought = !!data.upgrades?.[k]?.bought;
+      if (upgrades[k].bought) upgrades[k].effect();
+    }
+
+    for (const k in achievements) {
+      achievements[k].done = !!data.achievements?.[k]?.done;
+    }
+
+    redrawBoughtUpgrades();
+    redrawAchievements();
+    update();
+
+  } catch {
+    alert("セーブデータ壊れているか、非対応のバージョンです");
+  }
+};
+
+function migrateSaveData(data){
+  let v = data.version ?? 0;
+
+  // v0 → v1
+  if (v === 0) {
+    data.clickPower ??= 1;
+    data.achievements ??= {};
+    v = 1;
+  }
+
+  // v1 → v2（例：将来）
+  // if (v === 1) {
+  //   data.someNewValue = 0;
+  //   v = 2;
+  // }
+
+  data.version = v;
+  return data;
+}
+
+
+update();
+</script>
+</body>
+</html>
